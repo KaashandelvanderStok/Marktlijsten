@@ -1538,5 +1538,21 @@ function zondagReset() {
 
   // Markeer dat we vandaag al gereset hebben
   localStorage.setItem(resetKey, '1');
+  
+  // Ruim ook verlopen locks op in Supabase (ouder dan 24 uur)
+  ['w1','w2'].forEach(function(wagen) {
+    getSortedMarkten && getSortedMarkten().forEach && getSortedMarkten().forEach(function(m) {
+      var lockKey = 'vds2_lock_' + m.id;
+      var lockData = null;
+      try { lockData = JSON.parse(localStorage.getItem(lockKey)); } catch(e) {}
+      if (lockData) {
+        var lockAge = Date.now() - (lockData.timestamp || 0);
+        if (lockAge > 24 * 60 * 60 * 1000) {
+          localStorage.removeItem(lockKey);
+        }
+      }
+    });
+  });
+  
   console.log('Zondag reset uitgevoerd');
 }

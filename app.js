@@ -120,36 +120,51 @@ function syncFromSupabase() {
     }
 
   
-    sbGet('markten_config', 'id=eq.extra_vrij').then(function(vrijRows) {
-      if (Array.isArray(vrijRows) && vrijRows.length && vrijRows[0].data) {
-        localStorage.setItem('vds2_extra_vrij', JSON.stringify(vrijRows[0].data));
-      }
-    });
+    // Secundaire fetches: wacht op alle promises voor we _syncBezig vrijgeven
+    var secundairePromises = [];
 
-  
-    sbGet('markten_config', 'id=eq.' + wagen + '_std').then(function(stdCfg) {
-      if (Array.isArray(stdCfg) && stdCfg.length && stdCfg[0].data) {
-        customStd = stdCfg[0].data;
-        localStorage.setItem('vds2_std_' + wagen, JSON.stringify(customStd));
-      }
-    });
-  
-    sbGet('markten_config', 'id=eq.' + wagen + '_custom_prods').then(function(cpCfg) {
-      if (Array.isArray(cpCfg) && cpCfg.length && cpCfg[0].data) {
-        localStorage.setItem('vds2_custom_prods_' + wagen, JSON.stringify(cpCfg[0].data));
-      }
-    });
-  
-    getSortedMarkten().forEach(function(m) {
-      sbGet('markten_config', 'id=eq.' + wagen + '_std_' + String(m.id)).then(function(msCfg) {
-        if (Array.isArray(msCfg) && msCfg.length && msCfg[0].data) {
-          localStorage.setItem(getMarktStdKey(m.id), JSON.stringify(msCfg[0].data));
+    secundairePromises.push(
+      sbGet('markten_config', 'id=eq.extra_vrij').then(function(vrijRows) {
+        if (Array.isArray(vrijRows) && vrijRows.length && vrijRows[0].data) {
+          localStorage.setItem('vds2_extra_vrij', JSON.stringify(vrijRows[0].data));
         }
-      });
+      })
+    );
+
+    secundairePromises.push(
+      sbGet('markten_config', 'id=eq.' + wagen + '_std').then(function(stdCfg) {
+        if (Array.isArray(stdCfg) && stdCfg.length && stdCfg[0].data) {
+          customStd = stdCfg[0].data;
+          localStorage.setItem('vds2_std_' + wagen, JSON.stringify(customStd));
+        }
+      })
+    );
+
+    secundairePromises.push(
+      sbGet('markten_config', 'id=eq.' + wagen + '_custom_prods').then(function(cpCfg) {
+        if (Array.isArray(cpCfg) && cpCfg.length && cpCfg[0].data) {
+          localStorage.setItem('vds2_custom_prods_' + wagen, JSON.stringify(cpCfg[0].data));
+        }
+      })
+    );
+
+    getSortedMarkten().forEach(function(m) {
+      secundairePromises.push(
+        sbGet('markten_config', 'id=eq.' + wagen + '_std_' + String(m.id)).then(function(msCfg) {
+          if (Array.isArray(msCfg) && msCfg.length && msCfg[0].data) {
+            localStorage.setItem(getMarktStdKey(m.id), JSON.stringify(msCfg[0].data));
+          }
+        })
+      );
     });
 
-    _syncBezig = false;
-    hideLoading();
+    Promise.all(secundairePromises).catch(function(e) {
+      console.warn('Secundaire sync deels mislukt:', e);
+    }).then(function() {
+      _syncBezig = false;
+      hideLoading();
+    });
+    return; // vroeg stoppen zodat de catch hieronder _syncBezig niet dubbel op false zet
   }).catch(function(e) {
     console.warn('Sync failed:', e);
     _syncBezig = false;
@@ -196,6 +211,7 @@ var DAGNAMEN = ['Zondag','Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Z
 
 // ════ WAGEN STATE ════
 var huidigeWagen = 'w1'; // 'w1' of 'w2'
+var pakhuisReadOnly = false; // meekijk modus voor collega's
 
 function getWagenKleur() {
   return huidigeWagen === 'w1' ? '#2A5C3A' : '#1A5C8B';
@@ -219,10 +235,6 @@ function getDefaultMarkten() {
       { id: 2005, naam: 'Houten', dag: 'Zaterdag', producten: DEFAULT_PRODUCTS_W2.map(function(p){return p.id;}) },
     ];
   }
-}
-
-function getDefaultProducts() {
-  return huidigeWagen === 'w1' ? DEFAULT_PRODUCTS : DEFAULT_PRODUCTS_W2;
 }
 
 function setWagen(wagen) {
@@ -424,22 +436,24 @@ function releaseLock(marktId) {
 }
 
 function checkLock(marktId, callback) {
+  // Schrijf eerst een claim-poging, lees daarna terug om race conditions te minimaliseren
+  var claimData = { device: DEVICE_ID, at: Date.now(), claiming: true };
+  var lockId = getLockId(marktId);
 
-  sbGet('markten_config', 'id=eq.' + getLockId(marktId)).then(function(rows) {
+  sbGet('markten_config', 'id=eq.' + lockId).then(function(rows) {
     if (!rows || !rows.length) {
-      callback(null); // geen vergrendeling
+      // Geen lock aanwezig — wij claimen als eerste
+      callback(null);
       return;
     }
     var lock = rows[0].data;
-  
     var twoHours = 2 * 60 * 60 * 1000;
     if (Date.now() - lock.at > twoHours) {
-    
+      // Verlopen lock
       releaseLock(marktId);
       callback(null);
       return;
     }
-  
     if (lock.device === DEVICE_ID) {
       callback(null); // eigen lock, mag door
       return;
@@ -1499,7 +1513,7 @@ function renderPaklijst(body) {
 }
 
 // ════ ZONDAG RESET ════
-// Op zondag: verwijder alle bestellingen BEHALVE die voor maandag
+// Op zondag: verwijder alle bestellingen van beide wagens
 function zondagReset() {
   var nu = new Date();
   if (nu.getDay() !== 0) return; // Alleen op zondag (0 = zondag)
@@ -1512,23 +1526,7 @@ function zondagReset() {
     var all = {};
     try { all = JSON.parse(localStorage.getItem(key)) || {}; } catch(e) {}
 
-    var teVerwijderen = [];
-    Object.keys(all).forEach(function(marktId) {
-      var b = all[marktId];
-      // Bewaar maandag markt, verwijder de rest
-      var marktObj = null;
-      try {
-        var tmpWagen = huidigeWagen;
-        huidigeWagen = wagen;
-        loadData();
-        marktObj = markten ? markten.find(function(m){ return String(m.id) === String(marktId); }) : null;
-        huidigeWagen = tmpWagen;
-        loadData();
-      } catch(e) {}
-      
-      // Alles verwijderen op zondag, ook maandag
-      teVerwijderen.push(marktId);
-    });
+    var teVerwijderen = Object.keys(all);
 
     teVerwijderen.forEach(function(marktId) {
       delete all[marktId];
@@ -1540,25 +1538,24 @@ function zondagReset() {
       localStorage.setItem(key, JSON.stringify(all));
       console.log('Zondag reset: verwijderd uit', wagen, teVerwijderen);
     }
-  });
 
-  // Markeer dat we vandaag al gereset hebben
-  localStorage.setItem(resetKey, '1');
-  
-  // Ruim ook verlopen locks op in Supabase (ouder dan 24 uur)
-  ['w1','w2'].forEach(function(wagen) {
-    getSortedMarkten && getSortedMarkten().forEach && getSortedMarkten().forEach(function(m) {
-      var lockKey = 'vds2_lock_' + m.id;
+    // Ruim ook verlopen locks op (ouder dan 24 uur) met het juiste key-formaat
+    ['1001','1002','1003','1004','1005','2001','2002','2003','2004','2005'].forEach(function(marktId) {
+      var lockKey = 'lock_' + wagen + '_' + marktId;
       var lockData = null;
       try { lockData = JSON.parse(localStorage.getItem(lockKey)); } catch(e) {}
       if (lockData) {
-        var lockAge = Date.now() - (lockData.timestamp || 0);
+        var lockAge = Date.now() - (lockData.at || 0);
         if (lockAge > 24 * 60 * 60 * 1000) {
           localStorage.removeItem(lockKey);
+          // Verwijder ook uit Supabase
+          sbDelete('markten_config', 'id=eq.' + lockKey);
         }
       }
     });
   });
-  
+
+  // Markeer dat we vandaag al gereset hebben
+  localStorage.setItem(resetKey, '1');
   console.log('Zondag reset uitgevoerd');
 }

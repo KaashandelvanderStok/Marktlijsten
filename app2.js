@@ -1029,12 +1029,18 @@ function autoAfrondVerlopen() {
         var items = b.voortgang || b.items || [];
         var klantItems = [];
 
-      
-        var origWagen = huidigeWagen;
-        huidigeWagen = wagen;
-        loadData(); // laad markten voor de juiste wagen
 
-      
+        var origWagen = huidigeWagen;
+        try {
+          huidigeWagen = wagen;
+          loadData(); // laad markten voor de juiste wagen
+        } catch(eLoad) {
+          console.warn('autoAfrondVerlopen: loadData fout voor', wagen, eLoad);
+          huidigeWagen = origWagen;
+          return;
+        }
+
+
         var marktObj = markten ? markten.find(function(x){ return String(x.id) === String(marktId); }) : null;
         var marktNaamStr = marktObj ? marktObj.dag + ' — ' + marktObj.naam : (b.marktNaam || String(marktId));
 
@@ -1094,6 +1100,7 @@ function autoAfrondVerlopen() {
         sbDelete('bestellingen', 'id=eq.' + wagen + '_' + String(marktId));
 
         huidigeWagen = origWagen;
+        loadData(); // herstel state voor origWagen
 
         console.log('Auto-afgerond:', wagen, marktId);
       }
@@ -1127,7 +1134,7 @@ function globalSync() {
     toast('✓ Gesynchroniseerd', 'ok');
     
   
-    var huidigScherm = document.querySelector('.scr.active');
+    var huidigScherm = document.querySelector('.scr.on');
     if (huidigScherm) {
       var id = huidigScherm.id;
       if (id === 's-pakhuis-kies') renderPakhuisKies();
@@ -1209,7 +1216,7 @@ document.getElementById('s-slide').addEventListener('touchend', function(e){
 }, {passive:true});
 
 // ════ DATUM HELPERS ════
-var DAGNAMEN = ['Zondag','Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag'];
+// DAGNAMEN is al gedeclareerd in app.js — niet opnieuw declareren
 var DAGVOLGORDE_NL = ['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zondag'];
 
 function datumNaar(d) {

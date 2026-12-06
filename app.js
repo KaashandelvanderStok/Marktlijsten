@@ -61,7 +61,14 @@ function syncFromSupabase() {
     sbGet('bestellingen', 'wagen=eq.' + wagen),
     sbGet('klantbestellingen', 'id=eq.' + wagen),
     sbGet('markten_config', 'id=eq.' + wagen + '&order=updated_at.desc&limit=1'),
-    sbGet('geschiedenis', 'order=created_at.asc')
+    (function(){
+      // Haal alleen geschiedenis op vanaf begin vorige maand
+      var nu = new Date();
+      var hm = nu.getMonth() === 0 ? 11 : nu.getMonth() - 1;
+      var hy = nu.getMonth() === 0 ? nu.getFullYear() - 1 : nu.getFullYear();
+      var grensIso = new Date(hy, hm, 1).toISOString();
+      return sbGet('geschiedenis', 'created_at=gte.' + grensIso + '&order=created_at.asc');
+    })()
   ]).then(function(results) {
     var bestellingen = results[0];
     var klant = results[1];
@@ -336,7 +343,11 @@ document.getElementById('btn-geschiedenis').onclick = function() {
   localStorage.removeItem('vds2_geschiedenis_all');
   document.getElementById('gesch-body').innerHTML = '<div style="text-align:center;padding:3rem;color:var(--mid)">⏳ Synchroniseren...</div>';
 
-  sbGet('geschiedenis', 'order=created_at.asc').then(function(gesch) {
+  var _nu = new Date();
+  var _hm = _nu.getMonth() === 0 ? 11 : _nu.getMonth() - 1;
+  var _hy = _nu.getMonth() === 0 ? _nu.getFullYear() - 1 : _nu.getFullYear();
+  var _grensIso = new Date(_hy, _hm, 1).toISOString();
+  sbGet('geschiedenis', 'created_at=gte.' + _grensIso + '&order=created_at.asc').then(function(gesch) {
     if (Array.isArray(gesch)) {
       var gw1 = gesch.filter(function(r){ return r.wagen === 'w1'; }).map(function(r){ return r.data; });
       var gw2 = gesch.filter(function(r){ return r.wagen === 'w2'; }).map(function(r){ return r.data; });
@@ -353,9 +364,16 @@ document.getElementById('btn-geschiedenis').onclick = function() {
 };
 
 function reinigGeschiedenis() {
+  // Bewaar huidige maand + vorige maand; wis alles van 2+ maanden geleden
+  var nu = new Date();
+  var huidigJaar = nu.getFullYear();
+  var huidigMaand = nu.getMonth(); // 0-indexed
 
-  var veertienDagen = 14 * 24 * 60 * 60 * 1000;
-  var nu = Date.now();
+  // Bereken grens: begin van vorige maand
+  var grensJaar = huidigMaand === 0 ? huidigJaar - 1 : huidigJaar;
+  var grensMaand = huidigMaand === 0 ? 11 : huidigMaand - 1; // vorige maand (0-indexed)
+  var grens = new Date(grensJaar, grensMaand, 1); // 1e van vorige maand
+
   ['w1','w2'].forEach(function(wagen) {
     var key = 'vds2_geschiedenis_' + wagen;
     var gesch = [];
@@ -365,10 +383,21 @@ function reinigGeschiedenis() {
     var behouden = [];
     var verwijderd = [];
     gesch.forEach(function(e) {
-    
-      var ts = typeof e.id === 'number' ? e.id : parseInt(e.id);
-      var leeftijd = nu - ts;
-      if (leeftijd < veertienDagen) {
+      // Probeer datum te bepalen uit marktDatumStr (formaat: DD-MM-YYYY)
+      var entryDatum = null;
+      if (e.marktDatumStr) {
+        var parts = e.marktDatumStr.split('-');
+        if (parts.length === 3) {
+          entryDatum = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+        }
+      }
+      // Fallback: timestamp id
+      if (!entryDatum || isNaN(entryDatum.getTime())) {
+        var ts = typeof e.id === 'number' ? e.id : parseInt(e.id);
+        if (!isNaN(ts) && ts > 1000000000000) entryDatum = new Date(ts);
+      }
+      // Bewaar als datum binnen grens valt (vorige maand of recenter)
+      if (entryDatum && entryDatum >= grens) {
         behouden.push(e);
       } else {
         verwijderd.push(e);
@@ -378,8 +407,11 @@ function reinigGeschiedenis() {
     if (verwijderd.length) {
       localStorage.setItem(key, JSON.stringify(behouden));
       verwijderd.forEach(function(e) {
-        sbDelete('geschiedenis', 'id=eq.' + String(e.id));
+        // Supabase id formaat: wagen_marktId_datumZonderStreepjes (bijv. w1_3_14122026)
+        var sbId = e.wagen + '_' + String(e.marktId) + '_' + (e.marktDatumStr || '').replace(/-/g,'');
+        sbDelete('geschiedenis', 'id=eq.' + sbId);
       });
+      console.log('Geschiedenis opgeruimd:', verwijderd.length, 'entr' + (verwijderd.length===1?'y':'ies') + ' van voor', grens.toLocaleDateString('nl-NL'));
     }
   });
 }

@@ -1518,10 +1518,8 @@ function zondagReset() {
         loadData();
       } catch(e) {}
       
-      var isMaandag = marktObj && marktObj.dag === 'Maandag';
-      if (!isMaandag) {
-        teVerwijderen.push(marktId);
-      }
+      // Alles verwijderen op zondag, ook maandag
+      teVerwijderen.push(marktId);
     });
 
     teVerwijderen.forEach(function(marktId) {

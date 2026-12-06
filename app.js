@@ -266,6 +266,14 @@ document.getElementById('btn-w2-aanmaken').onclick = function() {
 document.getElementById('btn-w2-pakken').onclick = function() {
   setWagen('w2'); loadData(); syncFromSupabase().then(function(){ renderPakhuisKies(); go('pakhuis-kies'); });
 };
+document.getElementById('btn-w1-beheer').onclick = function() {
+  setWagen('w1'); loadData(); behMarktId = null; behCat = null;
+  syncFromSupabase().then(function(){ behWagenGekozen=true; renderBeheer(); go('beheer'); });
+};
+document.getElementById('btn-w2-beheer').onclick = function() {
+  setWagen('w2'); loadData(); behMarktId = null; behCat = null;
+  syncFromSupabase().then(function(){ behWagenGekozen=true; renderBeheer(); go('beheer'); });
+};
 
 // mk-back and pk-back handled in MARKT KIEZEN and PAKHUIS KIES sections
 

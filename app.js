@@ -1516,16 +1516,23 @@ function renderPaklijst(body) {
   });
 }
 
-// ════ ZONDAG RESET ════
-// Op zondag: verwijder alle bestellingen van beide wagens.
-// Geeft een Promise terug zodat renderMarktKies kan wachten tot
-// de Supabase-deletes klaar zijn voor de sync opnieuw begint.
+// ════ WEEKELIJKS RESET ════
+// Elke week: verwijder alle bestellingen van beide wagens.
+// Draait op zondag, of alsnog op maandag/later als de app zondag
+// niet geopend was. Geeft een Promise terug zodat renderMarktKies
+// kan wachten tot de Supabase-deletes klaar zijn.
 function zondagReset() {
   var nu = new Date();
-  if (nu.getDay() !== 0) return Promise.resolve(); // Alleen op zondag (0 = zondag)
+  var dag = nu.getDay(); // 0=zo, 1=ma, 2=di ...
 
-  var resetKey = 'vds2_zondag_reset_' + nu.getFullYear() + '_' + nu.getMonth() + '_' + nu.getDate();
-  if (localStorage.getItem(resetKey)) return Promise.resolve(); // Al gereset vandaag
+  // Bereken de datum van de meest recente zondag (of vandaag als het zondag is)
+  var diffNaarZondag = dag === 0 ? 0 : dag; // dagen terug naar zondag
+  var afgelopenZondag = new Date(nu);
+  afgelopenZondag.setDate(nu.getDate() - diffNaarZondag);
+  afgelopenZondag.setHours(0, 0, 0, 0);
+
+  var resetKey = 'vds2_weekreset_' + afgelopenZondag.getFullYear() + '_' + afgelopenZondag.getMonth() + '_' + afgelopenZondag.getDate();
+  if (localStorage.getItem(resetKey)) return Promise.resolve(); // Al gereset deze week
 
   var deletePromises = [];
 

@@ -1355,6 +1355,7 @@ function marktWeekLijst() {
 loadData();
 // Auto-afronden verlopen pakdagen bij start
 autoAfrondVerlopen();
+zondagReset(); // Verwijder verlopen lijsten op zondag (behalve maandag)
 // Voeg sync knop toe aan alle headers
 document.querySelectorAll('.hbar').forEach(function(hdr) {
   var syncBtn = maakSyncKnop();

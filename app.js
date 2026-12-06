@@ -48,7 +48,13 @@ function sbDelete(table, filter) {
 }
 
 // Sync from Supabase into localStorage
+var _syncBezig = false;
 function syncFromSupabase() {
+  // Voorkom dubbele sync tegelijk
+  if (_syncBezig) {
+    return Promise.resolve();
+  }
+  _syncBezig = true;
   var wagen = huidigeWagen;
   showLoading('Synchroniseren...');
   return Promise.all([
@@ -142,9 +148,11 @@ function syncFromSupabase() {
       });
     });
 
+    _syncBezig = false;
     hideLoading();
   }).catch(function(e) {
     console.warn('Sync failed:', e);
+    _syncBezig = false;
     hideLoading();
   });
 }
@@ -1480,4 +1488,55 @@ function renderPaklijst(body) {
       renderBeheer();
     };
   });
+}
+
+// ════ ZONDAG RESET ════
+// Op zondag: verwijder alle bestellingen BEHALVE die voor maandag
+function zondagReset() {
+  var nu = new Date();
+  if (nu.getDay() !== 0) return; // Alleen op zondag (0 = zondag)
+
+  var resetKey = 'vds2_zondag_reset_' + nu.getFullYear() + '_' + nu.getMonth() + '_' + nu.getDate();
+  if (localStorage.getItem(resetKey)) return; // Al gereset vandaag
+
+  ['w1','w2'].forEach(function(wagen) {
+    var key = 'vds2_bestellingen_' + wagen;
+    var all = {};
+    try { all = JSON.parse(localStorage.getItem(key)) || {}; } catch(e) {}
+
+    var teVerwijderen = [];
+    Object.keys(all).forEach(function(marktId) {
+      var b = all[marktId];
+      // Bewaar maandag markt, verwijder de rest
+      var marktObj = null;
+      try {
+        var tmpWagen = huidigeWagen;
+        huidigeWagen = wagen;
+        loadData();
+        marktObj = markten ? markten.find(function(m){ return String(m.id) === String(marktId); }) : null;
+        huidigeWagen = tmpWagen;
+        loadData();
+      } catch(e) {}
+      
+      var isMaandag = marktObj && marktObj.dag === 'Maandag';
+      if (!isMaandag) {
+        teVerwijderen.push(marktId);
+      }
+    });
+
+    teVerwijderen.forEach(function(marktId) {
+      delete all[marktId];
+      // Verwijder ook uit Supabase
+      sbDelete('bestellingen', 'id=eq.' + marktId + '_' + wagen);
+    });
+
+    if (teVerwijderen.length > 0) {
+      localStorage.setItem(key, JSON.stringify(all));
+      console.log('Zondag reset: verwijderd uit', wagen, teVerwijderen);
+    }
+  });
+
+  // Markeer dat we vandaag al gereset hebben
+  localStorage.setItem(resetKey, '1');
+  console.log('Zondag reset uitgevoerd');
 }

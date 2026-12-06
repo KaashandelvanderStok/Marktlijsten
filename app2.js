@@ -21,6 +21,8 @@ function toast(msg, type) {
 // ════ SLIDE BACK ════
 document.getElementById('slide-back').onclick = function() {
   pakhuisReadOnly = false; // reset meekijk modus
+  var banner = document.getElementById('readonly-banner');
+  if (banner) banner.style.display = 'none';
   closeNumpad();
   if (slideMode === 'markt') {
   
@@ -142,10 +144,22 @@ function _renderPakhuisKiesInner(all) {
     info.appendChild(dag);
     el.appendChild(info);
     if (b) {
-      var arr = document.createElement('div');
-      arr.style.cssText = 'margin-left:auto;color:var(--gl)';
-      arr.textContent = '→';
-      el.appendChild(arr);
+      // Meekijk-knop (alleen voor niet-eigen wagen of altijd beschikbaar)
+      (function(marktId, bestelling) {
+        var meekijkBtn = document.createElement('button');
+        meekijkBtn.textContent = '👁';
+        meekijkBtn.title = 'Meekijken (alleen bekijken)';
+        meekijkBtn.style.cssText = 'margin-left:.5rem;background:transparent;border:1.5px solid var(--mid);border-radius:6px;padding:.3rem .55rem;font-size:.85rem;cursor:pointer;color:var(--mid);flex-shrink:0;';
+        meekijkBtn.onclick = function(e) {
+          e.stopPropagation();
+          startPakhuis(marktId, bestelling, true);
+        };
+        el.appendChild(meekijkBtn);
+        var arr = document.createElement('div');
+        arr.style.cssText = 'margin-left:.4rem;color:var(--gl)';
+        arr.textContent = '→';
+        el.appendChild(arr);
+      })(m.id, b);
     }
     list.appendChild(el);
   });
@@ -158,9 +172,12 @@ function _renderPakhuisKiesInner(all) {
   }
 }
 
-function startPakhuis(marktId, b) {
+function startPakhuis(marktId, b, readOnly) {
   currentMarktId = marktId;
   slideMode = 'pakhuis';
+  pakhuisReadOnly = !!readOnly;
+  var banner = document.getElementById('readonly-banner');
+  if (banner) banner.style.display = pakhuisReadOnly ? '' : 'none';
 
   if (b.voortgang) {
   

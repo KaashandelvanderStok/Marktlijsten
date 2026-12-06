@@ -79,6 +79,7 @@ function syncFromSupabase() {
         if (!nieuwLocal[String(currentMarktId)]) {
         
           pakhuisReadOnly = false;
+          var _b = document.getElementById('readonly-banner'); if (_b) _b.style.display = 'none';
           toast('✓ Bestelling afgerond door collega', 'ok');
           go('pakhuis-kies');
           renderPakhuisKies();
@@ -240,6 +241,7 @@ function getDefaultMarkten() {
 function setWagen(wagen) {
   huidigeWagen = wagen;
   pakhuisReadOnly = false; // reset meekijk modus bij wagen wissel
+  var _swb = document.getElementById('readonly-banner'); if (_swb) _swb.style.display = 'none';
 
   var slideHdr = document.getElementById('slide-hdr');
   var ovHdr = document.getElementById('ov-hdr');
@@ -1045,6 +1047,8 @@ function slaMarktOpEnKlaar() {
 
 function finishSlides() {
   pakhuisReadOnly = false; // reset meekijk modus na afronden
+  var banner = document.getElementById('readonly-banner');
+  if (banner) banner.style.display = 'none';
   if (slideMode === 'markt') {
     var items = slideData.filter(function(i){ return i.aantal > 0; });
     if (!items.length) { toast('Je hebt nog niets ingevuld', 'err'); return; }

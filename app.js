@@ -588,7 +588,11 @@ document.getElementById('mk-back').onclick = function() {
 function renderMarktKies() {
   var list = document.getElementById('mlist');
   list.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--mid)">⏳ Synchroniseren...</div>';
-  syncFromSupabase().then(function() {
+  // Wacht eerst op zondagreset (async Supabase-deletes) voor de sync begint,
+  // anders haalt syncFromSupabase de verwijderde bestellingen opnieuw op.
+  zondagReset().then(function() {
+  return syncFromSupabase();
+  }).then(function() {
     list.innerHTML = '';
     var all = loadAllBestellingen();
     document.getElementById('mk-title').textContent = 'Kies je markt';
@@ -668,7 +672,7 @@ function renderMarktKies() {
     }
     list.appendChild(el);
   });
-  }); // end syncFromSupabase
+  }); // end zondagReset + syncFromSupabase keten
 }
 
 function startMarktAanpassen(marktId) {
@@ -1513,13 +1517,17 @@ function renderPaklijst(body) {
 }
 
 // ════ ZONDAG RESET ════
-// Op zondag: verwijder alle bestellingen van beide wagens
+// Op zondag: verwijder alle bestellingen van beide wagens.
+// Geeft een Promise terug zodat renderMarktKies kan wachten tot
+// de Supabase-deletes klaar zijn voor de sync opnieuw begint.
 function zondagReset() {
   var nu = new Date();
-  if (nu.getDay() !== 0) return; // Alleen op zondag (0 = zondag)
+  if (nu.getDay() !== 0) return Promise.resolve(); // Alleen op zondag (0 = zondag)
 
   var resetKey = 'vds2_zondag_reset_' + nu.getFullYear() + '_' + nu.getMonth() + '_' + nu.getDate();
-  if (localStorage.getItem(resetKey)) return; // Al gereset vandaag
+  if (localStorage.getItem(resetKey)) return Promise.resolve(); // Al gereset vandaag
+
+  var deletePromises = [];
 
   ['w1','w2'].forEach(function(wagen) {
     var key = 'vds2_bestellingen_' + wagen;
@@ -1530,8 +1538,12 @@ function zondagReset() {
 
     teVerwijderen.forEach(function(marktId) {
       delete all[marktId];
-      // Verwijder ook uit Supabase
-      sbDelete('bestellingen', 'id=eq.' + marktId + '_' + wagen);
+      // Verwijder ook uit Supabase en wacht op bevestiging
+      deletePromises.push(
+        sbDelete('bestellingen', 'id=eq.' + marktId + '_' + wagen).catch(function(e) {
+          console.warn('Supabase delete mislukt voor', marktId, wagen, e);
+        })
+      );
     });
 
     if (teVerwijderen.length > 0) {
@@ -1548,14 +1560,17 @@ function zondagReset() {
         var lockAge = Date.now() - (lockData.at || 0);
         if (lockAge > 24 * 60 * 60 * 1000) {
           localStorage.removeItem(lockKey);
-          // Verwijder ook uit Supabase
-          sbDelete('markten_config', 'id=eq.' + lockKey);
+          deletePromises.push(
+            sbDelete('markten_config', 'id=eq.' + lockKey).catch(function() {})
+          );
         }
       }
     });
   });
 
-  // Markeer dat we vandaag al gereset hebben
-  localStorage.setItem(resetKey, '1');
-  console.log('Zondag reset uitgevoerd');
+  // Wacht op alle deletes, markeer dan als gedaan
+  return Promise.all(deletePromises).then(function() {
+    localStorage.setItem(resetKey, '1');
+    console.log('Zondag reset uitgevoerd');
+  });
 }

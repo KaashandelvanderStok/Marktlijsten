@@ -85,7 +85,11 @@ function renderPakhuisKies() {
   var list = document.getElementById('pklist');
   list.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--mid)">⏳ Synchroniseren...</div>';
 
-  syncFromSupabase().then(function() {
+  // Wacht eerst op zondagreset zodat verwijderde bestellingen niet
+  // opnieuw worden opgehaald door syncFromSupabase.
+  zondagReset().then(function() {
+    return syncFromSupabase();
+  }).then(function() {
     var all = loadAllBestellingen();
     _renderPakhuisKiesInner(all);
   });
